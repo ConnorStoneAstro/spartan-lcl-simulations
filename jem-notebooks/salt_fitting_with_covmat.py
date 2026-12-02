@@ -216,36 +216,60 @@ def fit_one(args):
     return row
 
 
+# The individual cuts making up each selection, as {column name: description}. Each column is
+# True where the object passes that one cut. The converged-fit requirement is shared by both.
+MITRA_CUTS = {
+    "passes_converged": "converged fit with ndof > 0",
+    "passes_n_bands_snr4": "at least 3 bands with maximum S/N > 4 (cut 1)",
+    "passes_x1": "|x1| < 3 (cut 2)",
+    "passes_c": "|c| < 0.3 (cut 3)",
+    "passes_err_x1": "sigma_x1 < 1 (cut 4)",
+    "passes_err_t0": "sigma_t0 < 2 days (cut 5)",
+    "passes_redshift": "0.01 < z < 1.4 (cut 8, true redshift)",
+}
+DP2_CUTS = {
+    "passes_converged": "converged fit with ndof > 0",
+    "passes_n_near_peak": "at least 5 points in [-10, +35] days",
+    "passes_n_pre_peak": "at least 1 detection before peak",
+    "passes_n_post_peak": "at least 1 detection after peak",
+    "passes_reduced_chisq": "reduced chi-square < 3",
+}
+
+
 def apply_quality_cuts(fit_results):
-    """Add columns flagging the objects that pass two sets of light curve quality cuts.
+    """Add columns flagging the objects that pass each light curve quality cut.
 
-    passes_cuts: the Mitra et al. (2025) selection. Requires a converged fit with at least three
-    bands with maximum S/N > 4 (cut 1), |x1| < 3 (cut 2), |c| < 0.3 (cut 3), sigma_x1 < 1 (cut 4),
-    sigma_t0 < 2 days (cut 5), and 0.01 < z < 1.4 (cut 8, applied to the true redshift). Cut 9
-    is applied when choosing the bands to fit in prepare_data(). Cuts 6 and 7 (photometric
-    classification and spectroscopic redshift) do not apply here.
+    One boolean column is added per individual cut (the keys of MITRA_CUTS and DP2_CUTS), plus
+    two columns combining them:
 
-    passes_dp2_cuts: the looser cuts from the DP2 notebook, kept for comparison. Requires a
-    converged fit with at least 5 points in [-10, +35] days, a detection before peak, a
-    detection after peak, and a reasonable reduced chi-square.
+    passes_mitra_cuts: the Mitra et al. (2025) selection, the AND of the MITRA_CUTS columns.
+    Requires a converged fit with at least three bands with maximum S/N > 4 (cut 1), |x1| < 3
+    (cut 2), |c| < 0.3 (cut 3), sigma_x1 < 1 (cut 4), sigma_t0 < 2 days (cut 5), and
+    0.01 < z < 1.4 (cut 8, applied to the true redshift). Cut 9 is applied when choosing the
+    bands to fit in prepare_data(). Cuts 6 and 7 (photometric classification and spectroscopic
+    redshift) do not apply here.
+
+    passes_dp2_cuts: the looser cuts from the DP2 notebook, kept for comparison, the AND of the
+    DP2_CUTS columns. Requires a converged fit with at least 5 points in [-10, +35] days, a
+    detection before peak, a detection after peak, and a reasonable reduced chi-square.
     """
     fit_results["reduced_chisq"] = fit_results["chisq"] / fit_results["ndof"]
-    converged = fit_results["success"] & (fit_results["ndof"] > 0)
-    fit_results["passes_cuts"] = (
-        converged
-        & (fit_results["n_bands_snr4"] >= 3)
-        & (fit_results["fit_x1"].abs() < 3.0)
-        & (fit_results["fit_c"].abs() < 0.3)
-        & (fit_results["err_x1"] < 1.0)
-        & (fit_results["err_t0"] < 2.0)
-        & (fit_results["redshift"] > 0.01)
-        & (fit_results["redshift"] < 1.4)
+
+    fit_results["passes_converged"] = fit_results["success"] & (fit_results["ndof"] > 0)
+    fit_results["passes_n_bands_snr4"] = fit_results["n_bands_snr4"] >= 3
+    fit_results["passes_x1"] = fit_results["fit_x1"].abs() < 3.0
+    fit_results["passes_c"] = fit_results["fit_c"].abs() < 0.3
+    fit_results["passes_err_x1"] = fit_results["err_x1"] < 1.0
+    fit_results["passes_err_t0"] = fit_results["err_t0"] < 2.0
+    fit_results["passes_redshift"] = (fit_results["redshift"] > 0.01) & (
+        fit_results["redshift"] < 1.4
     )
-    fit_results["passes_dp2_cuts"] = (
-        converged
-        & (fit_results["n_near_peak"] >= 5)
-        & (fit_results["n_pre_peak"] >= 1)
-        & (fit_results["n_post_peak"] >= 1)
-        & (fit_results["reduced_chisq"] < 3.0)
-    )
+
+    fit_results["passes_n_near_peak"] = fit_results["n_near_peak"] >= 5
+    fit_results["passes_n_pre_peak"] = fit_results["n_pre_peak"] >= 1
+    fit_results["passes_n_post_peak"] = fit_results["n_post_peak"] >= 1
+    fit_results["passes_reduced_chisq"] = fit_results["reduced_chisq"] < 3.0
+
+    fit_results["passes_mitra_cuts"] = fit_results[list(MITRA_CUTS)].all(axis=1)
+    fit_results["passes_dp2_cuts"] = fit_results[list(DP2_CUTS)].all(axis=1)
     return fit_results
